@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Quiz Master Géomatique - AMC-SIG</title>
+    <!-- Chargement de Tailwind CSS pour un style moderne et responsive -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Configuration de la police Inter */
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@100..900&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f8f8f8;
+        }
+        .quiz-container {
+            max-width: 900px;
+            margin: 2rem auto;
+            padding: 1.5rem;
+        }
+        .question-card {
+            border-left: 4px solid #3b82f6; /* Bleu primaire */
+            box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
+            transition: all 0.2s;
+        }
+        /* Style pour les formules LaTeX affichées correctement */
+        .latex-display {
+            font-style: italic;
+            font-weight: 600;
+        }
+    </style>
+</head>
+<body>
+
+<div id="loading-overlay" class="fixed inset-0 bg-white bg-opacity-90 flex flex-col items-center justify-center z-50">
+    <div class="animate-spin rounded-full h-16 w-16 border-t-2 border-b-2 border-blue-500"></div>
+    <p class="mt-4 text-lg text-gray-700">Chargement du quiz et authentification...</p>
+</div>
+
+<div id="quiz-app" class="quiz-container bg-white rounded-xl shadow-2xl hidden">
+    <header class="text-center py-6 border-b border-gray-200 mb-6">
+        <h1 class="text-3xl font-extrabold text-gray-800">Quiz Master Géomatique : AMC-SIG</h1>
+        <p class="text-gray-500 mt-1">Analyse Multicritère et SIG (Master MP2)</p>
+    </header>
+
+    <div id="quiz-form" class="space-y-8">
+        <!-- Les questions seront injectées ici par JavaScript -->
+    </div>
+
+    <div class="mt-10 pt-6 border-t border-gray-200 flex flex-col sm:flex-row justify-between items-center">
+        <button id="submit-button"
+                class="w-full sm:w-auto px-8 py-3 bg-blue-600 text-white font-semibold rounded-lg shadow-md hover:bg-blue-700 transition duration-150 ease-in-out focus:outline-none focus:ring-4 focus:ring-blue-500 focus:ring-opacity-50 disabled:bg-gray-400"
+                onclick="submitQuiz()">
+            Soumettre les Réponses
+        </button>
+        <p id="user-info" class="text-sm text-gray-500 mt-4 sm:mt-0">
+            ID de l'étudiant: <span id="user-id-display" class="font-mono text-xs bg-gray-100 p-1 rounded">Chargement...</span>
+        </p>
+    </div>
+
+    <!-- Modale de Confirmation/Résultat -->
+    <div id="result-modal" class="fixed inset-0 bg-gray-900 bg-opacity-80 hidden items-center justify-center z-50">
+        <div class="bg-white p-8 rounded-xl shadow-2xl max-w-md w-full text-center transform transition-all scale-100">
+            <h2 id="modal-title" class="text-2xl font-bold text-blue-600 mb-4">Soumission Réussie !</h2>
+            <p id="modal-message" class="text-gray-700 mb-6">Vos réponses ont été enregistrées.</p>
+            <p class="text-lg font-semibold text-gray-800 mb-6">Votre score : <span id="final-score" class="text-3xl text-green-600">--</span> / 10</p>
+            <p class="text-xs text-gray-500 mb-6">Votre soumission a été enregistrée avec l'ID : <span id="submission-id-display" class="font-mono bg-gray-100 p-1 rounded break-all"></span></p>
+            <button class="bg-blue-600 text-white px-6 py-2 rounded-lg hover:bg-blue-700" onclick="document.getElementById('result-modal').classList.add('hidden'); document.getElementById('result-modal').classList.remove('flex');">
+                Fermer
+            </button>
+        </div>
+    </div>
+</div>
+
+<!-- Firebase SDKs -->
+<script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import { getFirestore, doc, setDoc, collection, getDocs, query, orderBy, limit, serverTimestamp, setLogLevel } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+    // Configuration Firebase fournie par l'environnement
+    const firebaseConfig = JSON.parse(typeof __firebase_config !== 'undefined' ? __firebase_config : '{}');
+    const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+    const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+
+    // Définition de l'objet de quiz (contenu du fichier 'quiz_mcda_geomatique')
+    const quizData = {
+        "questions": [
+            {
+                "questionNumber": 1,
+                "question": "Selon les étapes de l'AMC-SIG (Analyse Multicritère basée sur les SIG), quelle opération doit impérativement précéder la phase d'agrégation des critères ?",
+                "answerOptions": [
+                    { "text": "La vérification de la consistance (Ratio de Cohérence) du résultat.", "isCorrect": false },
+                    { "text": "La définition des contraintes et des enjeux sociaux de la problématique.", "isCorrect": false },
+                    { "text": "La détermination du poids de chaque facteur.", "isCorrect": true },
+                    { "text": "La reclassification des valeurs catégorielles.", "isCorrect": false }
+                ]
+            },
+            {
+                "questionNumber": 2,
+                "question": "Quel est l'objectif principal de la **normalisation** des facteurs dans le cadre d'une Analyse Multicritère (AMC) ?",
+                "answerOptions": [
+                    { "text": "Éliminer l'incertitude et les zones de transition des données.", "isCorrect": false },
+                    { "text": "Ramener toutes les valeurs des facteurs à une échelle commune pour une comparaison équitable.", "isCorrect": true },
+                    { "text": "Convertir systématiquement toutes les données en format raster pour l'agrégation spatiale.", "isCorrect": false },
+                    { "text": "S'assurer que le poids total des critères est égal à 100%.", "isCorrect": false }
+                ]
+            },
+            {
+                "questionNumber": 3,
+                "question": "Dans le cadre de la pondération des critères par le Processus d'Analyse Hiérarchique (AHP), que signifie un **Ratio de Cohérence (RC) supérieur ou égal à $0,10$** ?",
+                "answerOptions": [
+                    { "text": "Les comparaisons par paire sont parfaitement cohérentes ($RC = 0$).", "isCorrect": false },
+                    { "text": "La pondération des critères est jugée acceptable et peut être utilisée pour l'agrégation.", "isCorrect": false },
+                    { "text": "Il indique une incohérence significative dans les jugements de comparaison par paire, nécessitant une révision des notations.", "isCorrect": true },
+                    { "text": "Le facteur a une priorité absolue sur tous les autres critères.", "isCorrect": false }
+                ]
+            },
+            {
+                "questionNumber": 4,
+                "question": "Une fonction d'appartenance floue en forme de 'S' (Sigmoïdale) est particulièrement adaptée pour modéliser quel type de relation entre un facteur (ex. : distance) et l'aptitude (score de $0$ à $1$) ?",
+                "answerOptions": [
+                    { "text": "Une relation linéaire où l'aptitude augmente ou diminue proportionnellement à la valeur du facteur.", "isCorrect": false },
+                    { "text": "Une transition progressive et non-binaire entre une zone défavorable et une zone très favorable.", "isCorrect": true },
+                    { "text": "Une relation où un facteur a une forte influence dès les premières valeurs, puis l'effet sature.", "isCorrect": false },
+                    { "text": "Une relation où seule une valeur centrale est très favorable, et l'aptitude diminue symétriquement autour de cette valeur.", "isCorrect": false }
+                ]
+            },
+            {
+                "questionNumber": 5,
+                "question": "L'un des avantages des fonctions d'appartenance floue par rapport à la reclassification rigide (binaire ou discrète) est qu'elles :",
+                "answerOptions": [
+                    { "text": "Nécessitent moins de données géographiques en entrée.", "isCorrect": false },
+                    { "text": "Permettent de modéliser la réalité de façon plus souple en intégrant les zones de transition et l'incertitude.", "isCorrect": true },
+                    { "text": "Remplacent l'étape de pondération des critères par une simple notation (Rating).", "isCorrect": false },
+                    { "text": "Sont limitées à l'utilisation du format raster, ce qui garantit une meilleure performance de calcul.", "isCorrect": false }
+                ]
+            },
+            {
+                "questionNumber": 6,
+                "question": "Dans la méthode de comparaison par paire de l'AHP, si le critère $\\text{i2}$ est jugé **légèrement plus important** que le critère $\\text{i1}$, quelle note doit-on assigner à la comparaison $\\text{i1}$ par rapport à $\\text{i2}$ dans la matrice ?",
+                "answerOptions": [
+                    { "text": "$1/3$", "isCorrect": true },
+                    { "text": "$3$", "isCorrect": false },
+                    { "text": "$1/5$", "isCorrect": false },
+                    { "text": "$1$", "isCorrect": false }
+                ]
+            },
+            {
+                "questionNumber": 7,
+                "question": "Dans le contexte de l'AMC-SIG, pourquoi est-il nécessaire d'impliquer plusieurs acteurs (décideurs, gestionnaires, parties prenantes) dans le processus de décision spatiale ?",
+                "answerOptions": [
+                    { "text": "Pour garantir que tous les critères sont purement quantitatifs et techniques.", "isCorrect": false },
+                    { "text": "Parce que les acteurs ont souvent des objectifs et des préférences divergents, ce qui nécessite la recherche d'un compromis.", "isCorrect": true },
+                    { "text": "Pour s'assurer que l'agrégation finale est effectuée uniquement par combinaison linéaire pondérée.", "isCorrect": false },
+                    { "text": "Pour simplifier le problème décisionnel en réduisant le nombre de critères à deux ou trois.", "isCorrect": false }
+                ]
+            },
+            {
+                "questionNumber": 8,
+                "question": "Dans l'exemple de la matrice AHP pour le choix de sites potentiels d'une décharge contrôlée, quel facteur socio-économique détient le **coefficient de pondération** (poids) le plus élevé ?",
+                "answerOptions": [
+                    { "text": "La Proximité au réseau routier ($0,26$)", "isCorrect": false },
+                    { "text": "La Densité de la population ($0,11$)", "isCorrect": false },
+                    { "text": "La Proximité à la source de déchets ($0,63$)", "isCorrect": true },
+                    { "text": "Le Vecteur propre (variable intermédiaire)", "isCorrect": false }
+                ]
+            },
+            {
+                "questionNumber": 9,
+                "question": "Quelle est la différence fondamentale entre la méthode de pondération **Ranking (classement)** et la méthode **Rating (évaluation/notation)** mentionnées par Estoque (2011) ?",
+                "answerOptions": [
+                    { "text": "Le Ranking utilise toujours le processus AHP, tandis que le Rating ne le fait jamais.", "isCorrect": false },
+                    { "text": "Le Ranking classe les facteurs par ordre d'importance (1er, 2e, 3e, etc.), tandis que le Rating leur assigne directement une importance en pourcentage (centile).", "isCorrect": true },
+                    { "text": "Le Ranking est utilisé pour des critères qualitatifs et le Rating pour des critères quantitatifs.", "isCorrect": false },
+                    { "text": "Le Rating permet de vérifier la consistance des jugements (RC), alors que le Ranking ne le permet pas.", "isCorrect": false }
+                ]
+            },
+            {
+                "questionNumber": 10,
+                "question": "Dans le contexte de la standardisation des facteurs, si vous utilisez une **reclassification** pour la variable \"Occupation du sol\" afin d'évaluer la vulnérabilité à l'érosion, quelle valeur attribueriez-vous probablement à la classe \"Sol nu/cultivé\" par rapport à la classe \"Forêt\" ?",
+                "answerOptions": [
+                    { "text": "Une valeur plus faible pour \"Sol nu/cultivé\" (ex. : $1$) qu'à la \"Forêt\" (ex. : $5$), car le sol nu est plus favorable à l'érosion.", "isCorrect": false },
+                    { "text": "La même valeur pour les deux classes, car la reclassification est une opération binaire (apte/non apte).", "isCorrect": false },
+                    { "text": "Une valeur plus élevée pour \"Sol nu/cultivé\" (ex. : $5$) qu'à la \"Forêt\" (ex. : $1$), où $5$ représente une **forte vulnérabilité**.", "isCorrect": true },
+                    { "text": "Une valeur qui dépend de l'altitude, car l'érosion est uniquement liée à la pente et non à l'occupation du sol.", "isCorrect": false }
+                ]
+            }
+        ]
+    };
+
+    let db;
+    let auth;
+    let currentUserId = null;
+
+    // Fonction de rendu des questions du quiz
+    function renderQuiz() {
+        const quizForm = document.getElementById('quiz-form');
+        quizForm.innerHTML = ''; // Nettoyer le contenu existant
+
+        quizData.questions.forEach((q, qIndex) => {
+            const questionElement = document.createElement('div');
+            questionElement.className = 'question-card bg-white p-6 rounded-lg shadow-md';
+            questionElement.innerHTML = `
+                <h3 class="text-xl font-semibold text-gray-700 mb-4">
+                    Question ${q.questionNumber}: ${q.question}
+                </h3>
+                <div class="space-y-3" id="options-${qIndex}">
+                    <!-- Options injectées ici -->
+                </div>
+            `;
+            quizForm.appendChild(questionElement);
+
+            const optionsContainer = document.getElementById(`options-${qIndex}`);
+            q.answerOptions.forEach((option, oIndex) => {
+                const optionId = `q${qIndex}o${oIndex}`;
+                optionsContainer.innerHTML += `
+                    <label for="${optionId}" class="flex items-start p-3 bg-gray-50 rounded-md cursor-pointer hover:bg-blue-50 transition duration-100 ease-in-out">
+                        <input type="radio" id="${optionId}" name="question-${qIndex}" value="${oIndex}" class="mt-1 mr-3 h-5 w-5 text-blue-600 focus:ring-blue-500">
+                        <span class="text-gray-700 leading-relaxed">${option.text}</span>
+                    </label>
+                `;
+            });
+        });
+    }
+
+    // Fonction de soumission du quiz
+    window.submitQuiz = async function() {
+        const submitButton = document.getElementById('submit-button');
+        submitButton.disabled = true;
+        submitButton.textContent = 'Enregistrement en cours...';
+
+        const resultModal = document.getElementById('result-modal');
+        const studentAnswers = [];
+        let score = 0;
+        let allAnswered = true;
+
+        quizData.questions.forEach((q, qIndex) => {
+            const selectedOption = document.querySelector(`input[name="question-${qIndex}"]:checked`);
+            
+            if (!selectedOption) {
+                allAnswered = false;
+                return;
+            }
+
+            const selectedIndex = parseInt(selectedOption.value);
+            const isCorrect = q.answerOptions[selectedIndex].isCorrect;
+
+            if (isCorrect) {
+                score++;
+            }
+
+            studentAnswers.push({
+                questionNumber: q.questionNumber,
+                selectedIndex: selectedIndex,
+                isCorrect: isCorrect,
+                correctIndex: q.answerOptions.findIndex(opt => opt.isCorrect)
+            });
+        });
+
+        if (!allAnswered) {
+             // Utilisation de la modale pour le message d'erreur
+            document.getElementById('modal-title').textContent = 'Attention !';
+            document.getElementById('modal-title').classList.remove('text-blue-600', 'text-green-600');
+            document.getElementById('modal-title').classList.add('text-red-600');
+            document.getElementById('modal-message').textContent = 'Veuillez répondre à toutes les questions avant de soumettre.';
+            document.getElementById('final-score').textContent = '--';
+            document.getElementById('submission-id-display').textContent = 'Non enregistré';
+            resultModal.classList.add('flex');
+            resultModal.classList.remove('hidden');
+
+            submitButton.disabled = false;
+            submitButton.textContent = 'Soumettre les Réponses';
+            return;
+        }
+
+        const submissionId = currentUserId + '-' + Date.now();
+        const submissionData = {
+            userId: currentUserId,
+            score: score,
+            totalQuestions: quizData.questions.length,
+            answers: studentAnswers,
+            submittedAt: serverTimestamp(),
+            quizTitle: "Master Géomatique - AMC-SIG"
+        };
+        
+        // 1. Sauvegarde détaillée (pour l'étudiant/l'application) - Chemin privé
+        const privateSubmissionRef = doc(db, 'artifacts', appId, 'users', currentUserId, 'submissions', submissionId);
+        
+        // 2. Sauvegarde du résumé (pour l'enseignant) - Chemin public
+        // Note: Le "teacher" devra utiliser l'ID de l'étudiant pour accéder au détail si besoin.
+        const publicSummaryRef = doc(db, 'artifacts', appId, 'public', 'data', 'quiz_results', submissionId);
+        
+        const publicSummaryData = {
+            userId: currentUserId,
+            score: score,
+            totalQuestions: quizData.questions.length,
+            submittedAt: serverTimestamp(),
+            submissionId: submissionId
+        };
+
+        try {
+            // Utilisation d'un setDoc pour s'assurer que l'ID est bien l'ID de soumission unique
+            await setDoc(privateSubmissionRef, submissionData);
+            await setDoc(publicSummaryRef, publicSummaryData);
+
+            // Mise à jour de la modale de succès
+            document.getElementById('modal-title').textContent = 'Soumission Réussie !';
+            document.getElementById('modal-title').classList.remove('text-red-600');
+            document.getElementById('modal-title').classList.add('text-green-600');
+            document.getElementById('modal-message').textContent = 'Vos réponses ont été enregistrées. Vous pouvez maintenant fermer.';
+            document.getElementById('final-score').textContent = score;
+            document.getElementById('submission-id-display').textContent = submissionId;
+            
+            // Affichage de la modale de résultat
+            resultModal.classList.add('flex');
+            resultModal.classList.remove('hidden');
+
+            submitButton.textContent = 'Soumission Enregistrée';
+            submitButton.disabled = true; // Empêcher la resoumission
+
+        } catch (error) {
+            console.error("Erreur lors de la soumission du quiz: ", error);
+
+            // Mise à jour de la modale d'erreur
+            document.getElementById('modal-title').textContent = 'Erreur de Soumission';
+            document.getElementById('modal-title').classList.remove('text-blue-600', 'text-green-600');
+            document.getElementById('modal-title').classList.add('text-red-600');
+            document.getElementById('modal-message').textContent = `Une erreur s'est produite lors de l'enregistrement de vos réponses. Veuillez vérifier votre connexion et réessayer. Erreur: ${error.message}`;
+            document.getElementById('final-score').textContent = '--';
+            document.getElementById('submission-id-display').textContent = 'Échec';
+
+            resultModal.classList.add('flex');
+            resultModal.classList.remove('hidden');
+
+            submitButton.disabled = false;
+            submitButton.textContent = 'Soumettre les Réponses (Réessayer)';
+        }
+    }
+    
+    // Initialisation Firebase et Authentification
+    async function initFirebase() {
+        if (!firebaseConfig || Object.keys(firebaseConfig).length === 0) {
+            console.error("Configuration Firebase manquante. Le stockage des résultats est désactivé.");
+            document.getElementById('loading-overlay').textContent = "Erreur: Configuration Firebase manquante. Le quiz ne peut pas enregistrer les résultats.";
+            return;
+        }
+
+        try {
+            const app = initializeApp(firebaseConfig);
+            db = getFirestore(app);
+            auth = getAuth(app);
+            
+            // Afficher les logs de debug Firestore
+            setLogLevel('Debug');
+
+            // Authentification
+            if (initialAuthToken) {
+                await signInWithCustomToken(auth, initialAuthToken);
+            } else {
+                await signInAnonymously(auth);
+            }
+
+            onAuthStateChanged(auth, (user) => {
+                if (user) {
+                    currentUserId = user.uid;
+                    document.getElementById('user-id-display').textContent = currentUserId;
+                    
+                    // Rendre le quiz visible et masquer le chargement
+                    document.getElementById('loading-overlay').classList.add('hidden');
+                    document.getElementById('quiz-app').classList.remove('hidden');
+
+                    // Rendre le quiz après l'authentification
+                    renderQuiz();
+                } else {
+                    console.error("Impossible d'authentifier l'utilisateur.");
+                    document.getElementById('loading-overlay').textContent = "Erreur d'authentification.";
+                }
+            });
+
+        } catch (error) {
+            console.error("Erreur d'initialisation Firebase: ", error);
+            document.getElementById('loading-overlay').textContent = "Erreur d'initialisation Firebase. Vérifiez la console.";
+        }
+    }
+
+    // Lancement de l'initialisation au chargement de la fenêtre
+    window.onload = initFirebase;
+</script>
+
+</body>
+</html>
